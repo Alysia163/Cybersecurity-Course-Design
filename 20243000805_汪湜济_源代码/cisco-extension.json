@@ -1,0 +1,34 @@
+{
+  "bridge": "br-gns3",
+  "links": [
+    [
+      "eth0",
+      "eth1"
+    ]
+  ],
+  "ports": {
+    "eth0": {
+      "secure_macs": [
+        "00:50:79:66:68:00",
+        "00:50:79:66:68:01"
+      ],
+      "maximum_macs": 2,
+      "dynamic_learning": false
+    }
+  },
+  "queue_number": 260,
+  "limits": {
+    "sample_seconds": 1,
+    "window_seconds": 5,
+    "violation_threshold": 4,
+    "escalation_samples": 3,
+    "recovery_max_violations": 2,
+    "recovery_samples": 3,
+    "isolation_seconds": 8,
+    "max_isolation_seconds": 60,
+    "blacklist_hits": 3,
+    "blacklist_evidence_seconds": 20,
+    "blacklist_seconds": 30,
+    "max_tracked_macs": 4096
+  }
+}

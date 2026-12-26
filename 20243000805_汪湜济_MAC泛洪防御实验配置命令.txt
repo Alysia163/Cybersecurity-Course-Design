@@ -1,0 +1,227 @@
+﻿MAC 泛洪防御实验配置命令
+项目：Cybersecurity of MAC-flood-attack experiment
+
+拓扑和接口
+PC1 Ethernet0 —— SW2 Gi0/1
+PC2 Ethernet0 —— SW2 Gi0/2
+SW2 Gi0/0 —— Kali-Defense Ethernet0（Kali eth0，VMnet2）
+Kali-Defense Ethernet1（Kali eth1，VMnet3）—— SW1 Gi0/0
+SW1 Gi0/1 —— PC3 Ethernet0
+SW1 Gi0/2 —— PC4 Ethernet0
+四台 PC 处于同一二层 VLAN 2。两台交换机通过 Kali 的透明网桥互通。
+
+一、Cisco SW1
+
+1. 创建 VLAN 2，准备互联端口，将接 PC3、PC4 的端口划入 VLAN 2。
+
+enable
+configure terminal
+hostname SW1
+vlan 2
+exit
+interface GigabitEthernet0/0
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk allowed vlan 2
+ no shutdown
+exit
+interface range GigabitEthernet0/1 - 2
+ switchport mode access
+ switchport access vlan 2
+ spanning-tree portfast
+ no shutdown
+end
+write memory
+
+2. 实验只通过一个 VLAN。把通往 Kali 的 Gi0/0 改为 VLAN 2 的 Access 口，让实验帧在 Kali 网桥两侧以无标签方式传输。这个阶段的设置是当前生效并保存的配置。
+
+configure terminal
+interface GigabitEthernet0/0
+ switchport mode access
+ switchport access vlan 2
+ spanning-tree portfast
+end
+write memory
+
+核对命令
+show vlan brief
+show interfaces GigabitEthernet0/0 switchport
+show startup-config | section interface GigabitEthernet0/0
+
+二、Cisco SW2
+
+1. 创建 VLAN 2，准备互联端口，将接 PC1、PC2 的端口划入 VLAN 2。
+
+enable
+configure terminal
+hostname SW2
+vlan 2
+exit
+interface GigabitEthernet0/0
+ switchport trunk encapsulation dot1q
+ switchport mode trunk
+ switchport trunk allowed vlan 2
+ no shutdown
+exit
+interface range GigabitEthernet0/1 - 2
+ switchport mode access
+ switchport access vlan 2
+ spanning-tree portfast
+ no shutdown
+end
+write memory
+
+2. 将通往 Kali 的 Gi0/0 改为 VLAN 2 的 Access 口，与 SW1 一侧的工作方式一致。
+
+configure terminal
+interface GigabitEthernet0/0
+ switchport mode access
+ switchport access vlan 2
+ spanning-tree portfast
+end
+write memory
+
+核对命令
+show vlan brief
+show interfaces GigabitEthernet0/0 switchport
+show startup-config | section interface GigabitEthernet0/0
+
+三、PC1（VPCS，接 SW2 Gi0/1）
+
+配置并保存终端地址。当前地址为 2.0.0.1/8。
+
+ip 2.0.0.1 255.0.0.0
+save
+show ip
+
+四、PC2（VPCS，接 SW2 Gi0/2）
+
+配置并保存终端地址。当前地址为 2.0.0.2/8。
+
+ip 2.0.0.2 255.0.0.0
+save
+show ip
+
+五、PC3（VPCS，接 SW1 Gi0/1）
+
+配置并保存终端地址。当前地址为 2.0.0.3/8。
+
+ip 2.0.0.3 255.0.0.0
+save
+show ip
+
+六、PC4（VPCS，接 SW1 Gi0/2）
+
+配置并保存终端地址。当前地址为 2.0.0.4/8。
+
+ip 2.0.0.4 255.0.0.0
+save
+show ip
+
+七、Kali-Defense（Kali Linux 2026.3）
+
+1. 桌面显示设置。在 Xorg 的 /etc/X11/xorg.conf.d/20-codex-vmware-cursor.conf 中为 modesetting 驱动启用软件光标。该设置随 Kali 重启生效，与实验报文转发无关。文件内容如下。
+
+Section "Device"
+    Identifier "Virtual display"
+    Driver "modesetting"
+    Option "SWcursor" "true"
+EndSection
+
+2. 建立并保存透明网桥。br-gns3 接管 eth0、eth1，只承担二层转发，不配置业务 IPv4 或 IPv6 地址。这个实验没有冗余回路，网桥关闭 STP。原有有线连接保留，但取消自动连接，避免它们占用网桥成员接口。
+
+sudo nmcli connection add type bridge ifname br-gns3 con-name gns3-br0 bridge.stp no ipv4.method disabled ipv6.method disabled
+sudo nmcli connection modify "Wired connection 1" connection.autoconnect no
+sudo nmcli connection add type ethernet ifname eth0 con-name gns3-eth0 master gns3-br0 slave-type bridge
+sudo nmcli connection modify "Wired connection 2" connection.autoconnect no
+sudo nmcli connection add type ethernet ifname eth1 con-name gns3-eth1 master gns3-br0 slave-type bridge
+sudo nmcli connection up gns3-br0
+sudo nmcli connection up gns3-eth0
+sudo nmcli connection up gns3-eth1
+
+核对命令
+nmcli connection show --active
+nmcli -f connection.interface-name,bridge.stp,ipv4.method,ipv6.method connection show gns3-br0
+bridge link show
+
+已确认 eth0 和 eth1 都属于 br-gns3，桥端口状态均为 forwarding。当前 Kali 以透明网桥方式转发，课设的 Python 防御程序尚未部署。
+
+八、Windows 主机、VMware 和 GNS3
+
+1. 在 Windows 宿主机上配置补充的 GNS3 运行节点，由它调用本机的 vmrun.exe 和 ubridge.exe。GNS3 VM 继续运行两台交换机和四台 VPCS。
+   Windows 运行节点名称：Windows VMware (Kali)
+   监听地址：192.168.176.1:3082（VMnet1 管理网络，HTTP 认证已启用）
+   vmrun.exe：C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe
+   ubridge.exe：D:\GNS3\ubridge.exe
+
+2. 保留现有 VMnet2，通过 GNS3 自带的管理工具创建 VMnet3。这两张 VMware 网络均用于 Kali 实验网卡；运行以下命令需要 Windows 管理员权限。
+
+& 'D:\GNS3\gns3vmnet.exe' -r 3 3
+
+3. Kali 节点在 Windows 运行节点上运行，网卡类型为 e1000，启用允许 GNS3 分配 VMware 适配器的选项。Ethernet0 使用 VMnet2 并连往 SW2，Ethernet1 使用 VMnet3 并连往 SW1。
+
+九、连通性验证
+
+在 PC2 执行：
+ping 2.0.0.3 -c 3
+
+在 PC3 执行：
+ping 2.0.0.2 -c 3
+
+实测双向各收到 3 次回复。两台交换机的 Gi0/0 端口已保存为 VLAN 2 的 Access 口，PC2 与 PC3 之间的通信经过 Kali 透明网桥。
+
+十、【端口安全额外配置】
+
+对照项目：Cybersecurity of MAC-flood-attack experiment_port-security
+日期：2026-12-09（北京时间）
+用途：使用 Cisco 原生 port-security restrict 作为对照。项目保留原拓扑的七台设备、六条连线、VLAN 2 和 VPCS 地址，并使用独立复制的 Kali 虚拟机。Kali 保持透明网桥。原项目与对照项目交替启动，两者使用同一组实验用 VMware 虚拟网络。
+
+1. PC1、PC2 | 配置前核对
+
+在两台 VPCS 的控制台分别执行以下查询，确认复制后保留了原 MAC 地址。
+
+show ip
+
+PC1：2.0.0.1/8，MAC 00:50:79:66:68:00
+PC2：2.0.0.2/8，MAC 00:50:79:66:68:01
+
+2. SW1 | 新增端口安全（13:30:08 起）
+
+保护端口为 SW1 朝向 Kali 的 GigabitEthernet0/0。该端口仍是 VLAN 2 的 Access 口。静态登记来自 SW2 一侧的 PC1、PC2，将安全 MAC 数量上限设为 2，并使用 restrict 处置违规帧。按实际执行顺序记录如下。
+
+show interfaces GigabitEthernet0/0 switchport
+enable
+configure terminal
+interface GigabitEthernet0/0
+ switchport port-security
+ switchport port-security maximum 2
+ switchport port-security violation restrict
+ switchport port-security mac-address 0050.7966.6800
+ switchport port-security mac-address 0050.7966.6801
+end
+show port-security interface GigabitEthernet0/0
+show port-security address
+write memory
+show startup-config | section interface GigabitEthernet0/0
+
+保存后确认端口安全处于 Enabled，违规模式为 Restrict，上限为 2。两条地址均列为 SecureConfigured，并已写入启动配置。
+
+3. PC2、PC3 | 合法通信核对（13:31:12 完成）
+
+PC2 执行：
+ping 2.0.0.3 -c 3
+
+PC3 执行：
+ping 2.0.0.2 -c 3
+
+两个方向各收到 3 次回复。随后在 SW1 再次执行 show port-security interface GigabitEthernet0/0，端口状态为 Secure-up，违规计数当时为 33。
+
+4. SW1、SW2 | 违规计数来源核对（13:31:47 完成）
+
+在 SW1 查询：
+show port-security interface GigabitEthernet0/0
+
+在 SW2 查询：
+show interfaces GigabitEthernet0/0
+
+复查时，SW1 的违规计数为 62，最近一次违规的源 MAC 为 0c78.ad17.0000，与 SW2 Gi0/0 的接口 MAC 一致。本次核对只发起了合法终端的连通性测试。后续比较各轮实验时，应分别记录开始和结束的计数，同时标识交换机自身产生的背景流量。
